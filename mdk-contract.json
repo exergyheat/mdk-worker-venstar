@@ -1,0 +1,161 @@
+{
+  "$schema": "https://raw.githubusercontent.com/tetherto/mdk/v0.15.0/backend/core/mdk-worker/mdk-contract.schema.json",
+  "contractVersion": "1",
+  "telemetryPollIntervalMs": 30000,
+  "metadata": {
+    "provider": "venstar",
+    "deviceFamily": "thermostat",
+    "brand": "Venstar",
+    "modelsSupported": ["COLORTOUCH"],
+    "overview": "Controls Venstar thermostats over the local HTTP API (v9, no authentication, enable Local API on the thermostat). All temperatures are normalised to °C regardless of the thermostat's display units. Write commands change a real HVAC system: only change setpoints you intend to hold."
+  },
+  "capabilities": {
+    "telemetry": [
+      {
+        "name": "temperature",
+        "unit": "°C",
+        "type": "number",
+        "handler": "src/telemetry/temperature.js",
+        "description": "Space temperature (the thermostat's controlling sensor), in °C."
+      },
+      {
+        "name": "humidity",
+        "unit": "%",
+        "type": "number",
+        "handler": "src/telemetry/humidity.js",
+        "description": "Relative humidity at the thermostat."
+      },
+      {
+        "name": "heat_setpoint",
+        "unit": "°C",
+        "type": "number",
+        "handler": "src/telemetry/heat-setpoint.js",
+        "description": "Active heating setpoint in °C."
+      },
+      {
+        "name": "cool_setpoint",
+        "unit": "°C",
+        "type": "number",
+        "handler": "src/telemetry/cool-setpoint.js",
+        "description": "Active cooling setpoint in °C."
+      },
+      {
+        "name": "mode",
+        "type": "string",
+        "handler": "src/telemetry/mode.js",
+        "description": "Configured system mode: off, heat, cool or auto."
+      },
+      {
+        "name": "state",
+        "type": "string",
+        "handler": "src/telemetry/state.js",
+        "description": "What the HVAC is doing now: idle, heating, cooling, lockout or error."
+      },
+      {
+        "name": "fan",
+        "type": "string",
+        "handler": "src/telemetry/fan.js",
+        "description": "Fan setting: auto or on."
+      },
+      {
+        "name": "fan_running",
+        "type": "boolean",
+        "handler": "src/telemetry/fan-running.js",
+        "description": "True while the fan is physically running."
+      },
+      {
+        "name": "away",
+        "type": "boolean",
+        "handler": "src/telemetry/away.js",
+        "description": "True when the thermostat is in away mode."
+      },
+      {
+        "name": "active_stage",
+        "unit": "count",
+        "type": "number",
+        "handler": "src/telemetry/active-stage.js",
+        "description": "Number of active heating/cooling stages (0 = equipment off)."
+      },
+      {
+        "name": "alerts",
+        "type": "object",
+        "handler": "src/telemetry/alerts.js",
+        "description": "Thermostat alerts as { name: boolean }: Air Filter, UV Lamp, Service. True needs attention."
+      },
+      {
+        "name": "runtimes",
+        "type": "array",
+        "handler": "src/telemetry/runtimes.js",
+        "description": "Daily equipment runtimes in minutes: [{ ts, heat1, heat2, cool1, cool2, aux1, aux2, fc }]. The last entry is the current, partial day. Fetched on demand, larger than other channels."
+      },
+      {
+        "name": "snap",
+        "type": "object",
+        "handler": "src/telemetry/snap.js",
+        "description": "One-shot structured snapshot of every scalar channel above, using a single device read."
+      }
+    ],
+    "commands": [
+      {
+        "name": "setMode",
+        "handler": "src/commands/set-mode.js",
+        "description": "Sets the system mode. Keeps the current fan and setpoints.",
+        "params": [
+          { "name": "mode", "type": "string", "required": true, "enum": ["off", "heat", "cool", "auto"] }
+        ],
+        "verify": { "telemetry": "mode", "param": "mode", "withinMs": 30000 }
+      },
+      {
+        "name": "setFan",
+        "handler": "src/commands/set-fan.js",
+        "description": "Sets the fan: auto (runs with heating/cooling) or on (continuous).",
+        "params": [
+          { "name": "fan", "type": "string", "required": true, "enum": ["auto", "on"] }
+        ],
+        "verify": { "telemetry": "fan", "param": "fan", "withinMs": 30000 }
+      },
+      {
+        "name": "setSetpoints",
+        "handler": "src/commands/set-setpoints.js",
+        "description": "Sets the heating and/or cooling setpoint in °C. Pass at least one. The thermostat enforces its own limits and, in auto mode, a minimum gap between heat and cool (setpointdelta).",
+        "constraints": "Setpoints must stay within 4–37 °C and the thermostat's own min/max. In auto mode cool - heat must be >= the thermostat's setpoint delta.",
+        "params": [
+          { "name": "heat", "type": "number", "required": false, "min": 4, "max": 37 },
+          { "name": "cool", "type": "number", "required": false, "min": 4, "max": 37 }
+        ]
+      },
+      {
+        "name": "setAway",
+        "handler": "src/commands/set-away.js",
+        "description": "Turns away mode on or off.",
+        "params": [
+          { "name": "away", "type": "boolean", "required": true }
+        ],
+        "verify": { "telemetry": "away", "param": "away", "withinMs": 30000 }
+      }
+    ],
+    "health": {
+      "supportedStates": ["OK", "DEGRADED", "OFFLINE"],
+      "alerts": [],
+      "troubleshooting": [
+        "If every channel fails with ERR_DEVICE_CALL_FAILED, check the thermostat's IP, that Local API is enabled in its Wi-Fi settings, and that this host is on the same network.",
+        "If setSetpoints fails with ERR_SETPOINT_RANGE, the thermostat rejected the value against its own heat/cool min and max (see ERR_SETPOINT_GAP for the auto-mode gap).",
+        "The alerts channel reports Air Filter / UV Lamp / Service; an active entry needs a human, not a command."
+      ]
+    },
+    "errors": {
+      "ERR_DEVICE_CALL_FAILED": "The thermostat's HTTP API call failed, timed out or returned non-JSON.",
+      "ERR_DEVICE_REJECTED": "The thermostat accepted the request but returned an error (e.g. a setpoint outside its limits).",
+      "ERR_MODE_REQUIRED": "No mode supplied.",
+      "ERR_BAD_MODE": "Mode is not one of off, heat, cool, auto (or the thermostat does not support it).",
+      "ERR_FAN_REQUIRED": "No fan value supplied.",
+      "ERR_BAD_FAN": "Fan is not one of auto, on.",
+      "ERR_AWAY_TYPE": "away must be a boolean.",
+      "ERR_SETPOINT_REQUIRED": "Neither heat nor cool was supplied.",
+      "ERR_SETPOINT_TYPE": "A setpoint was not a finite number.",
+      "ERR_SETPOINT_RANGE": "A setpoint is outside 4–37 °C or the thermostat's own limits.",
+      "ERR_SETPOINT_GAP": "In auto mode, cool minus heat is below the thermostat's setpoint delta.",
+      "ERR_COMMAND_IN_PROGRESS": "A write to this thermostat is already running."
+    }
+  }
+}

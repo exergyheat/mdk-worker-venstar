@@ -1,0 +1,20 @@
+{
+  "name": "@exergyheat/mdk-worker-venstar",
+  "version": "0.1.0",
+  "description": "MDK Worker Plugin for Venstar thermostats (ColorTouch / local API v9) — reads temperature, humidity, setpoints and runtimes, and sets mode, fan, setpoints and away.",
+  "keywords": ["mdk", "mdk-worker", "venstar", "thermostat", "hvac"],
+  "license": "Apache-2.0",
+  "type": "commonjs",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "mock": "node -e \"require('./mock/server').createServer({ host: '127.0.0.1', port: 18080 })\"",
+    "test": "NODE_ENV=test brittle tests/unit/*.test.js"
+  },
+  "dependencies": {
+    "@tetherto/mdk-worker": "^0.15.0",
+    "debug": "4.4.3"
+  },
+  "devDependencies": {
+    "brittle": "3.18.0"
+  }
+}
